@@ -14,13 +14,22 @@ DOMAIN="gui/$(id -u)"
 
 cd "$PROJECT_DIR"
 
-# Match only this project's venv-launched bot.py, not any same-named bot.py elsewhere on the machine.
+# Match on this project's absolute bot.py path (unique per-project), not just the "bot.py"
+# filename, so it can't collide with a same-named script elsewhere on the machine. Deliberately
+# not also anchoring on the venv interpreter path: macOS framework Python builds resolve the
+# venv's python symlink to the real Framework binary in `ps`, so requiring that prefix caused
+# false negatives.
 find_bot_pids() {
-  pgrep -f "^$PROJECT_DIR/.venv/bin/python .*$BOT" || true
+  pgrep -f "$BOT" || true
 }
 
 echo "Stopping existing bot.py processes for $PROJECT_DIR ..."
 launchctl bootout "$DOMAIN/$LABEL" >/dev/null 2>&1 || true
+# bootout tears the job down asynchronously; launchd needs a beat to release the label before a
+# fresh bootstrap will accept it, even when there's no leftover process to kill below (the common
+# case, since bootout's own SIGTERM usually already reaped it). Without this, bootstrap can fail
+# with "Input/output error".
+sleep 1
 
 # Dynamically generate runtime plist with current PROJECT_DIR
 sed "s|/Users/myu/github/ai_telegram|$PROJECT_DIR|g" "$PLIST_TEMPLATE" > "$RUNTIME_PLIST"
@@ -40,7 +49,20 @@ fi
 echo "Starting bot.py ..."
 touch "$LOG"
 start_line_count="$(wc -l < "$LOG" | tr -d ' ')"
-launchctl bootstrap "$DOMAIN" "$RUNTIME_PLIST"
+
+bootstrap_ok=0
+for attempt in 1 2 3; do
+  if launchctl bootstrap "$DOMAIN" "$RUNTIME_PLIST" 2>&1; then
+    bootstrap_ok=1
+    break
+  fi
+  echo "bootstrap attempt $attempt failed, retrying..." >&2
+  sleep 2
+done
+if (( ! bootstrap_ok )); then
+  echo "launchctl bootstrap failed after 3 attempts." >&2
+  exit 1
+fi
 launchctl kickstart -k "$DOMAIN/$LABEL"
 
 for _ in {1..45}; do
