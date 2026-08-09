@@ -439,18 +439,19 @@ async def reset(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def health_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    active_model = get_active_model(update.effective_chat.id)
     messages = [
         {"role": "system", "content": "只返回 OK。"},
         {"role": "user", "content": "健康检查"},
     ]
 
     try:
-        await create_chat_completion_with_retries(messages, get_active_model(update.effective_chat.id))
+        await create_chat_completion_with_retries(messages, active_model)
     except APIStatusError as exc:
         await update.effective_message.reply_text(
             "模型链路异常：LiteLLM 返回错误。\n"
             f"endpoint: {settings.litellm_base_url}\n"
-            f"model: {settings.litellm_model}\n"
+            f"model: {active_model}\n"
             f"status: {exc.status_code}"
         )
         return
@@ -458,14 +459,14 @@ async def health_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await update.effective_message.reply_text(
             "模型链路异常：无法连接 LiteLLM 或请求超时。\n"
             f"endpoint: {settings.litellm_base_url}\n"
-            f"model: {settings.litellm_model}"
+            f"model: {active_model}"
         )
         return
 
     await update.effective_message.reply_text(
         "模型链路正常。\n"
         f"endpoint: {settings.litellm_base_url}\n"
-        f"model: {settings.litellm_model}"
+        f"model: {active_model}"
     )
 
 
@@ -676,6 +677,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
     chat_id = update.effective_chat.id
     user_id = update.effective_user.id
+    active_model = get_active_model(chat_id)
 
     if not await hm_tools.is_host_reachable(settings.litellm_base_url):
         await handle_message_without_llm(update, context, prompt, chat_id, user_id)
@@ -690,7 +692,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await update.effective_message.reply_text(
             "无法连接 LiteLLM 或请求模型超时，请稍后再试。\n"
             f"endpoint: {settings.litellm_base_url}\n"
-            f"model: {settings.litellm_model}"
+            f"model: {active_model}"
         )
         return
     except APIStatusError as exc:
@@ -700,18 +702,27 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
                 "LiteLLM 鉴权失败：请把 .env 里的 LITELLM_API_KEY 改成 LiteLLM proxy 接受的客户端 key。"
             )
             return
+        if exc.status_code == 403:
+            await update.effective_message.reply_text(
+                "LiteLLM 拒绝访问该模型（403）：通常是当前 API key 没有这个模型的调用权限，"
+                "或该模型在 LiteLLM 后端配置的上游凭证（如 OpenAI/Anthropic key）无效或未开通。\n"
+                f"endpoint: {settings.litellm_base_url}\n"
+                f"model: {active_model}\n"
+                "可以先 /model 切回能用的模型，同时请管理员检查 LiteLLM 侧该模型的 key 权限和上游凭证。"
+            )
+            return
         if exc.status_code in {502, 503, 504}:
             await update.effective_message.reply_text(
                 "模型服务暂不可用，LiteLLM 已响应，但后端模型服务可能还在启动、加载模型或暂时不可达。\n"
                 f"endpoint: {settings.litellm_base_url}\n"
-                f"model: {settings.litellm_model}\n"
+                f"model: {active_model}\n"
                 f"status: {exc.status_code}"
             )
             return
         await update.effective_message.reply_text(
             "LiteLLM 返回错误，请检查模型服务和配置。\n"
             f"endpoint: {settings.litellm_base_url}\n"
-            f"model: {settings.litellm_model}\n"
+            f"model: {active_model}\n"
             f"status: {exc.status_code}"
         )
         return
@@ -720,7 +731,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await update.effective_message.reply_text(
             "调用 LiteLLM 失败，请检查模型服务和配置。\n"
             f"endpoint: {settings.litellm_base_url}\n"
-            f"model: {settings.litellm_model}\n"
+            f"model: {active_model}\n"
             f"error: {exc}"
         )
         return
