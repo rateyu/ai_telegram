@@ -6,6 +6,9 @@
 
 按提交时间倒序，每条对应一个 git commit（`git log --oneline` 可查完整历史）。详细用法见下方「家庭设备电源控制」「多模型选择」两节，这里只记录变了什么、为什么变。
 
+- **`466f976`** 2026-08-08 — 修复 `restart_bot.sh` 重启后机器人未真正启动的问题
+  - `launchctl bootout` 是异步收尾的，紧接着 `bootstrap` 同一个 label 偶发 `Input/output error`（多数情况下没有残留进程可杀，脚本里的 `sleep` 也就被跳过，几乎立刻发起 bootstrap）。加了 `bootout` 后固定 `sleep 1`，并给 `bootstrap` 包了 3 次重试。
+  - `find_bot_pids` 之前要求命令行以 `$PROJECT_DIR/.venv/bin/python` 开头，但 macOS 上 venv python 在 `ps` 里实际显示的是解析后的 Framework 解释器路径，不是这个符号链接路径，导致永远匹配不上、`bot.pid` 写不进去。改成只匹配 `bot.py` 的绝对路径（本身已是项目唯一标识）。
 - **`649b54f`** 2026-08-08 — 修复错误提示里的模型名，403 单独给排查提示
   - `handle_message`/`health_command` 出错时报的 `model:` 字段之前一直硬编码成 `settings.litellm_model`（`.env` 里的默认模型），而不是本次请求实际用的 `get_active_model(chat_id)`。切了模型之后出错，提示里看到的还是切换前的默认模型名，容易把人往错的方向排查。
   - LiteLLM 返回 403 时单独给一条提示：多半是这个模型在 LiteLLM 侧的 key 权限没开，或者上游（OpenAI/Anthropic 等）凭证无效/未开通，这是 LiteLLM/上游配置问题，`ai_telegram` 这边改不了，需要去查 LiteLLM 的 key 授权模型列表和该模型的 `litellm_params`。
