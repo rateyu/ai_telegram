@@ -6,6 +6,9 @@
 
 按提交时间倒序，每条对应一个 git commit（`git log --oneline` 可查完整历史）。详细用法见下方「家庭设备电源控制」「多模型选择」两节，这里只记录变了什么、为什么变。
 
+- **`649b54f`** 2026-08-08 — 修复错误提示里的模型名，403 单独给排查提示
+  - `handle_message`/`health_command` 出错时报的 `model:` 字段之前一直硬编码成 `settings.litellm_model`（`.env` 里的默认模型），而不是本次请求实际用的 `get_active_model(chat_id)`。切了模型之后出错，提示里看到的还是切换前的默认模型名，容易把人往错的方向排查。
+  - LiteLLM 返回 403 时单独给一条提示：多半是这个模型在 LiteLLM 侧的 key 权限没开，或者上游（OpenAI/Anthropic 等）凭证无效/未开通，这是 LiteLLM/上游配置问题，`ai_telegram` 这边改不了，需要去查 LiteLLM 的 key 授权模型列表和该模型的 `litellm_params`。
 - **`cb42056`** 2026-08-08 — 修复 `restart_bot.sh` 的进程清理与失败处理
   - 进程匹配从"命令行里包含 ` bot.py`"的宽松子串匹配，改成 `pgrep -f` 精确匹配本项目 `.venv` 启动的完整命令行，避免误杀同名 `bot.py` 但属于其他项目的进程。
   - 两轮清理不再都发 `SIGTERM`（第二次和第一次等价、卡死进程杀不掉）：第一轮 `SIGTERM` 优雅退出，2 秒后仍在则 `SIGKILL` 强杀。
