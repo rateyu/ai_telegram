@@ -90,25 +90,28 @@ curl http://192.168.0.8:4000/v1/chat/completions \
 
 ## 启动
 
-日常运行使用重启脚本，脚本会先停止已有实例，再通过 macOS `launchd` 启动唯一一个机器人进程：
+日常运行建议手工前台启动，日志同时写到终端和 `bot.log`：
+
+```bash
+PYTHONUNBUFFERED=1 .venv/bin/python bot.py 2>&1 | tee -a bot.log
+```
+
+如果想先清理已有的 launchd 服务或旧进程，再手工启动：
+
+```bash
+scripts/restart_bot.sh
+PYTHONUNBUFFERED=1 .venv/bin/python bot.py 2>&1 | tee -a bot.log
+```
+
+手工关闭时，在启动它的终端里按 `Ctrl+C`。如果终端已经关了，执行：
 
 ```bash
 scripts/restart_bot.sh
 ```
 
-日志写入 `bot.log`，当前进程 ID 写入 `bot.pid`。这两个文件只用于本地运行，已在 `.gitignore` 中忽略。
-
-开发调试时也可以前台运行：
+如果需要检查当前是否还有机器人进程：
 
 ```bash
-source .venv/bin/activate
-python bot.py
-```
-
-如果需要检查后台服务状态：
-
-```bash
-launchctl print gui/$(id -u)/com.myu.ai-telegram-bot
 ps auxww | grep "/Users/myu/github/ai_telegram/bot.py"
 tail -n 120 bot.log
 ```
@@ -144,7 +147,7 @@ HM_COMMAND_TIMEOUT_SECONDS=150
 
 ### 使用步骤
 
-1. 在 `.env` 填 `TELEGRAM_ADMIN_USER_IDS`（问 @userinfobot 拿自己的 Telegram 数字 user id），留空则功能整体禁用；改完 `.env` 后用 `scripts/restart_bot.sh` 重启生效。
+1. 在 `.env` 填 `TELEGRAM_ADMIN_USER_IDS`（问 @userinfobot 拿自己的 Telegram 数字 user id），留空则功能整体禁用；改完 `.env` 后先 `Ctrl+C` 停掉当前进程，再重新执行启动命令生效。
 2. 自然语言方式：私聊或群聊里直接说"帮我把电脑都叫醒"、"win-66 在线吗"、"该睡了，都休眠吧"，模型会判断是否调用 `home_machine_control` 工具，非管理员发起会被直接拒绝。
 3. 确定性命令方式：`/wake all`（或 `/wake win-8` 指定单台）唤醒，立即执行；`/sleep all`（或 `/sleep linux-1153`）休眠。
 4. `sleep` 无论来自自然语言、命令还是关键词兜底，都会先收到一条带「✅ 确认执行 / ❌ 取消」按钮的消息，2 分钟内点击确认才真正执行，只有发起人本人或管理员能点；不确认会自动过期。
@@ -182,4 +185,4 @@ HM_COMMAND_TIMEOUT_SECONDS=150
 
 机器人会对 `408`、`409`、`429`、`500`、`502`、`503`、`504`、连接中断和超时做短暂重试。可以通过 `REQUEST_RETRIES` 和 `RETRY_BACKOFF_SECONDS` 调整重试次数和退避时间；如果模型经常返回空内容，可以设置 `MAX_MODEL_TOKENS` 给 LiteLLM 请求增加明确的输出 token 上限。
 
-如果 Telegram 日志出现 `Conflict: terminated by other getUpdates request`，说明同一个机器人 token 有多个轮询实例在运行。先执行 `scripts/restart_bot.sh`，它会清理本项目的旧进程并重启 launchd 服务；如果仍然冲突，再检查其他机器或服务器是否也在运行同一个 token。
+如果 Telegram 日志出现 `Conflict: terminated by other getUpdates request`，说明同一个机器人 token 有多个轮询实例在运行。先执行 `scripts/restart_bot.sh` 清理本项目的旧进程，然后重新手工启动；如果仍然冲突，再检查其他机器或服务器是否也在运行同一个 token。

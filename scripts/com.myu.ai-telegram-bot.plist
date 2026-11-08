@@ -21,12 +21,6 @@
     <string>1</string>
   </dict>
 
-  <key>RunAtLoad</key>
-  <true/>
-
-  <key>KeepAlive</key>
-  <true/>
-
   <key>StandardOutPath</key>
   <string>/Users/myu/github/ai_telegram/bot.log</string>
 
